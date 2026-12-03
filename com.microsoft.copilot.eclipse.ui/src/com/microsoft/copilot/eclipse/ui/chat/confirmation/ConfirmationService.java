@@ -64,6 +64,7 @@ public class ConfirmationService {
   private final ConfirmationHandler fallbackHandler =
       new FallbackConfirmationHandler();
   private final IPreferenceStore preferenceStore;
+  private final McpToolStatusPreferences mcpToolStatusPreferences;
 
   /**
    * Creates a new ConfirmationService.
@@ -74,6 +75,7 @@ public class ConfirmationService {
   public ConfirmationService(IPreferenceStore preferenceStore,
       AttachedFileRegistry attachedFileRegistry) {
     this.preferenceStore = preferenceStore;
+    this.mcpToolStatusPreferences = new McpToolStatusPreferences(preferenceStore);
     handlers.put(ToolCategory.TERMINAL,
         new TerminalConfirmationHandler(preferenceStore));
     FileOperationConfirmationHandler fileHandler =
@@ -99,6 +101,25 @@ public class ConfirmationService {
   public ConfirmationResult evaluate(
       InvokeClientToolConfirmationParams params,
       String sessionConversationId) {
+    return evaluate(params, sessionConversationId, null);
+  }
+
+  /**
+   * Evaluates whether a tool confirmation request should be auto-approved or dismissed.
+   *
+   * @param params the confirmation request parameters
+   * @param sessionConversationId the conversation ID for session-scoped lookups
+   * @param activeModeId the active built-in mode name or custom mode ID, if known
+   */
+  public ConfirmationResult evaluate(
+      InvokeClientToolConfirmationParams params,
+      String sessionConversationId,
+      String activeModeId) {
+    ToolCategory category = classify(params);
+    if (category == ToolCategory.MCP_TOOL && isMcpToolDisabled(params, activeModeId)) {
+      return ConfirmationResult.DISMISSED;
+    }
+
     FeatureFlags flags = CopilotCore.getPlugin().getFeatureFlags();
     boolean autoApprovalEnabled = flags == null || flags.isAutoApprovalEnabled();
 
@@ -106,7 +127,6 @@ public class ConfirmationService {
       return ConfirmationResult.AUTO_APPROVED;
     }
 
-    ToolCategory category = classify(params);
     if (category == ToolCategory.SAFE_TOOL) {
       return ConfirmationResult.AUTO_APPROVED;
     }
@@ -145,6 +165,22 @@ public class ConfirmationService {
 
   ToolCategory classify(InvokeClientToolConfirmationParams params) {
     return ToolCategory.fromValue(ConfirmationHandler.extractToolType(params));
+  }
+
+  private boolean isMcpToolDisabled(InvokeClientToolConfirmationParams params, String activeModeId) {
+    Object input = params.getInput();
+    if (!(input instanceof Map<?, ?> inputMap)) {
+      return false;
+    }
+    return mcpToolStatusPreferences.isToolDisabled(
+        activeModeId,
+        getString(inputMap, "mcpServerName"),
+        getString(inputMap, "mcpToolName"));
+  }
+
+  private static String getString(Map<?, ?> input, String key) {
+    Object value = input.get(key);
+    return value instanceof String ? (String) value : null;
   }
 
 }
