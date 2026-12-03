@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jdt.annotation.Nullable;
 
 import com.microsoft.copilot.eclipse.core.CopilotCore;
@@ -21,6 +22,7 @@ import com.microsoft.copilot.eclipse.core.chat.ConfirmationContent;
 import com.microsoft.copilot.eclipse.core.chat.ConfirmationResult;
 import com.microsoft.copilot.eclipse.core.chat.ToolInvocationListener;
 import com.microsoft.copilot.eclipse.core.lsp.CopilotLanguageServerConnection;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.ChatMode;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.InvokeClientToolConfirmationParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.InvokeClientToolParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.LanguageModelToolConfirmationResult;
@@ -280,7 +282,7 @@ public class AgentToolService implements ToolInvocationListener, TerminalService
 
     // Auto-approve evaluation
     ConfirmationResult autoApproveResult =
-        confirmationService.evaluate(params, sessionConversationId);
+        confirmationService.evaluate(params, sessionConversationId, resolveActiveModeId());
     if (autoApproveResult.isAutoApproved()) {
       return CompletableFuture.completedFuture(
           new LanguageModelToolConfirmationResult(ToolConfirmationResult.ACCEPT));
@@ -345,6 +347,27 @@ public class AgentToolService implements ToolInvocationListener, TerminalService
       return false;
     }
     return true;
+  }
+
+  private String resolveActiveModeId() {
+    try {
+      ChatServiceManager manager = CopilotUi.getPlugin() != null
+          ? CopilotUi.getPlugin().getChatServiceManager() : null;
+      if (manager == null || manager.getUserPreferenceService() == null) {
+        return null;
+      }
+
+      String modeId = manager.getUserPreferenceService().getActiveModeNameOrId();
+      if (StringUtils.isNotBlank(modeId)) {
+        return modeId;
+      }
+
+      ChatMode activeMode = manager.getUserPreferenceService().getActiveChatMode();
+      return activeMode != null ? activeMode.toString() : null;
+    } catch (Exception e) {
+      CopilotCore.LOGGER.error("Failed to resolve active chat mode for tool confirmation", e);
+      return null;
+    }
   }
 
   /**
